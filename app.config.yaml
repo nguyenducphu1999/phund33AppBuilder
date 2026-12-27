@@ -12,4 +12,5 @@ application:
               LOG_LEVEL: debug
             annotations:
               require-adobe-auth: false
+              raw-http: true
               final: true

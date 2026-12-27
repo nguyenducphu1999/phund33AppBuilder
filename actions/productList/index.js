@@ -1,50 +1,43 @@
 /**
- * Proxy action: calls LG NCMS retrieveProductList and returns the upstream response as-is.
- * Optional params (query string or JSON body): locale (default "UK"), path (default "/uk/")
+ * POST-only proxy for LG NCMS retrieveProductList.
+ *   POST .../productList?locale=UK   Body: JSON forwarded unchanged to the upstream API
+ * Returns only the `productLists` JSON, and only when upstream code === 200 and productLists is not empty
+ * (otherwise 502 for an upstream error, 404 for an empty list).
  */
-const API_URL = 'https://www.lg.com/ncms/eu/api/v1/proxy/retrieveProductList'
-
-const REQUEST_BODY = {
-  bizType: 'B2C',
-  productList: [{ listType: 'LGPICK' }],
-  pageType: 'PLP'
-}
+const { CORS_HEADERS, ERROR_MESSAGES } = require('./constant')
+const { reply, parseRequestBody, getLocale } = require('./helper')
+const { retrieveProductList } = require('./service')
 
 async function main (params) {
-  const locale = params.locale || 'UK'
-  const debugPath = params.path || '/uk/'
+  const method = (params.__ow_method || '').toLowerCase()
+  if (method === 'options') return { statusCode: 204, headers: CORS_HEADERS }
+  if (method !== 'post') return reply(405, { error: ERROR_MESSAGES.METHOD_NOT_ALLOWED })
+
+  const locale = getLocale(params)
+  if (!locale) return reply(400, { error: ERROR_MESSAGES.MISSING_LOCALE })
+
+  let requestBody
+  try {
+    requestBody = parseRequestBody(params.__ow_body)
+  } catch (e) {
+    return reply(400, { error: ERROR_MESSAGES.INVALID_JSON })
+  }
+  if (!requestBody || typeof requestBody !== 'object') {
+    return reply(400, { error: ERROR_MESSAGES.MISSING_BODY })
+  }
 
   try {
-    const res = await fetch(`${API_URL}?locale=${encodeURIComponent(locale)}`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-        'ncms-debug-path': debugPath,
-        'x-lge-localecode': locale
-      },
-      body: JSON.stringify(REQUEST_BODY)
-    })
+    const { status, ok, data } = await retrieveProductList(locale, requestBody)
 
-    const text = await res.text()
-    let body
-    try {
-      body = JSON.parse(text)
-    } catch (e) {
-      body = text
+    if (!ok || !data || data.code !== 200) {
+      return reply(502, { error: ERROR_MESSAGES.UPSTREAM_ERROR, upstreamStatus: status, upstream: data })
     }
-
-    return {
-      statusCode: res.status,
-      headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' },
-      body
+    if (!Array.isArray(data.productLists) || data.productLists.length === 0) {
+      return reply(404, { error: ERROR_MESSAGES.EMPTY_PRODUCT_LISTS })
     }
+    return reply(200, data.productLists)
   } catch (e) {
-    return {
-      statusCode: 502,
-      headers: { 'Content-Type': 'application/json' },
-      body: { error: `Upstream request failed: ${e.message}` }
-    }
+    return reply(502, { error: `Upstream request failed: ${e.message}` })
   }
 }
 
