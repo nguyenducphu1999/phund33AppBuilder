@@ -1,2 +1,15 @@
 application:
-  actions: actions
+  runtimeManifest:
+    packages:
+      phund33AppBuilder:
+        license: Apache-2.0
+        actions:
+          productList:
+            function: actions/productList/index.js
+            web: 'yes'
+            runtime: nodejs:20
+            inputs:
+              LOG_LEVEL: debug
+            annotations:
+              require-adobe-auth: false
+              final: true
